@@ -122,9 +122,23 @@
 
     <!-- 본문 컨테이너 -->
     <main class="max-w-lg mx-auto px-4 pt-4 space-y-6">
-      <!-- 상단 유틸리티 바 (작년 불러오기 & 백업/복원) -->
+      <!-- 상단 유틸리티 바 (저장 & 작년 불러오기 & 백업/복원) -->
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button
+            id="btn-manual-save"
+            type="button"
+            class="flex items-center gap-1 text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 px-3 py-2 rounded-lg transition-colors shadow-sm"
+            title="현재 연간계획표와 나의 역할 체크리스트를 저장합니다"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+              <polyline points="17 21 17 13 7 13 7 21" />
+              <polyline points="7 3 7 8 15 8" />
+            </svg>
+            <span>저장</span>
+          </button>
+
           <button
             id="btn-export-json"
             type="button"
@@ -184,9 +198,40 @@
 
         <!-- 나의 역할 (체크리스트) -->
         <section class="pt-5 border-t border-slate-200">
-          <div class="mb-4 pl-3 border-l-4 border-teal-500">
-            <h2 class="text-lg font-bold text-slate-800">나의 역할 (체크리스트)</h2>
-            <p class="text-xs text-slate-500 mt-1">어떤 상황이 벌어진다 하더라도 순종하는 마음으로</p>
+          <div class="mb-4 pl-3 border-l-4 border-teal-500 flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-slate-800">나의 역할 (체크리스트)</h2>
+              <p class="text-xs text-slate-500 mt-1">어떤 상황이 벌어진다 하더라도 순종하는 마음으로</p>
+            </div>
+            <button
+              id="btn-toggle-add-role"
+              type="button"
+              class="shrink-0 flex items-center gap-1 text-xs font-bold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-3 py-2 rounded-lg transition-colors"
+            >
+              <span>+ 역할 추가</span>
+            </button>
+          </div>
+          <div id="add-role-form" class="hidden mb-4 bg-teal-50/70 border border-teal-200 rounded-xl p-3 flex items-center gap-2">
+            <input
+              id="new-role-title-input"
+              type="text"
+              placeholder="새 역할 이름 (예: 부모님, 동역자 등)"
+              class="flex-1 px-3 py-2 text-sm bg-white border border-teal-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+            <button
+              id="btn-confirm-add-role"
+              type="button"
+              class="px-3.5 py-2 text-xs font-bold text-white bg-teal-600 hover:bg-teal-700 rounded-lg transition-colors shrink-0"
+            >
+              추가 저장
+            </button>
+            <button
+              id="btn-cancel-add-role"
+              type="button"
+              class="px-2.5 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-200 rounded-lg transition-colors shrink-0"
+            >
+              취소
+            </button>
           </div>
           <div id="roles-section" class="space-y-4"></div>
         </section>
@@ -536,6 +581,32 @@
       document.getElementById('copy-prev-label').textContent = `작년(${state.year - 1}년) 계획 불러오기`;
     };
 
+    const LOCAL_STORAGE_PREFIX = 'ANNUAL_PLAN_LOCAL_V1_';
+
+    const loadLocalPlan = (year) => {
+      try {
+        const raw = localStorage.getItem(LOCAL_STORAGE_PREFIX + year);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return normalizePlanData(parsed).data;
+        }
+      } catch (err) {
+        console.warn('로컬 저장소 불러오기 오류:', err);
+      }
+      return null;
+    };
+
+    const saveLocalPlan = (year, data) => {
+      try {
+        localStorage.setItem(LOCAL_STORAGE_PREFIX + year, JSON.stringify(data));
+        return true;
+      } catch (err) {
+        console.warn('로컬 저장소 저장 오류:', err);
+        return false;
+      }
+    };
+
     const loadYearPlan = () => {
       updateYearHeader();
       state.editingMotto = false;
@@ -560,11 +631,13 @@
               const { data, migrated } = normalizePlanData(docSnap.data());
               state.planData = data;
               state.plansByYear[state.year] = deepClone(data);
+              saveLocalPlan(state.year, data);
               if (migrated) {
                 setDoc(planRef, data).catch((err) => console.error('마이그레이션 저장 오류:', err));
               }
             } else {
-              const initial = deepClone(DEFAULT_PLAN);
+              const localSaved = loadLocalPlan(state.year);
+              const initial = localSaved || deepClone(DEFAULT_PLAN);
               state.planData = initial;
               state.plansByYear[state.year] = deepClone(initial);
               setDoc(planRef, initial).catch((err) => console.error('기본 양식 생성 오류:', err));
@@ -575,7 +648,7 @@
           (error) => {
             console.error('데이터 조회 오류:', error);
             if (!state.plansByYear[state.year]) {
-              state.plansByYear[state.year] = deepClone(DEFAULT_PLAN);
+              state.plansByYear[state.year] = loadLocalPlan(state.year) || deepClone(DEFAULT_PLAN);
             }
             state.planData = deepClone(state.plansByYear[state.year]);
             setLoading(false);
@@ -586,18 +659,19 @@
         return;
       }
 
-      // 클라우드 미설정 시 (GitHub Pages 정적 배포 기본 모드: 메모리 + JSON 백업)
+      // 로컬 저장소 우선 로드 (새로고침/재실행 시에도 유지)
       if (!state.plansByYear[state.year]) {
-        state.plansByYear[state.year] = deepClone(DEFAULT_PLAN);
+        state.plansByYear[state.year] = loadLocalPlan(state.year) || deepClone(DEFAULT_PLAN);
       }
       state.planData = deepClone(state.plansByYear[state.year]);
       setLoading(false);
       renderAll();
     };
 
-    const savePlanData = async (updatedData, successMsg = '자동 저장됨') => {
+    const savePlanData = async (updatedData, successMsg = '저장되었습니다') => {
       state.planData = updatedData;
       state.plansByYear[state.year] = deepClone(updatedData);
+      const localOk = saveLocalPlan(state.year, updatedData);
       renderAll();
 
       if (db && state.user) {
@@ -607,10 +681,10 @@
           showToast(successMsg, 'success');
         } catch (err) {
           console.error('저장 오류:', err);
-          showToast('저장 중 오류가 발생했습니다.', 'error');
+          showToast(localOk ? '브라우저에 저장되었습니다' : '저장 중 오류가 발생했습니다.', localOk ? 'success' : 'error');
         }
       } else {
-        showToast('적용됨 (영구 보관은 파일 백업 이용)', 'success');
+        showToast(localOk ? successMsg : '저장 중 오류가 발생했습니다.', localOk ? 'success' : 'error');
       }
     };
 
@@ -639,8 +713,8 @@
               showToast('작년 데이터를 불러오는 중 오류가 발생했습니다.', 'error');
               return;
             }
-          } else if (state.plansByYear[prevYear]) {
-            prevData = state.plansByYear[prevYear];
+          } else {
+            prevData = state.plansByYear[prevYear] || loadLocalPlan(prevYear);
           }
 
           if (!prevData) {
@@ -856,19 +930,36 @@
         `
         : isRole
           ? `
-            <div class="bg-teal-50 inline-flex items-center gap-1.5 px-3 py-1 rounded-full mb-2">
-              <h3 class="font-semibold text-teal-700 text-sm">${escapeHtml(section.title)}</h3>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="bg-teal-50 inline-flex items-center gap-1.5 px-3 py-1 rounded-full">
+                <h3 class="font-semibold text-teal-700 text-sm">${escapeHtml(section.title)}</h3>
+                <button
+                  type="button"
+                  data-action="edit-title"
+                  data-section-type="${sectionType}"
+                  data-key="${key}"
+                  class="p-1 text-teal-500/70 hover:text-teal-700 rounded transition-colors"
+                  title="제목 수정"
+                  aria-label="제목 수정"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                  </svg>
+                </button>
+              </div>
               <button
                 type="button"
-                data-action="edit-title"
+                data-action="delete-role"
                 data-section-type="${sectionType}"
                 data-key="${key}"
-                class="p-1 text-teal-500/70 hover:text-teal-700 rounded transition-colors"
-                title="제목 수정"
-                aria-label="제목 수정"
+                class="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors"
+                title="역할 삭제"
+                aria-label="역할 삭제"
               >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 6h18" />
+                  <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                  <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
                 </svg>
               </button>
             </div>
@@ -1341,6 +1432,26 @@
         return;
       }
 
+      // 역할 카드 삭제 (커스텀 모달 확인)
+      if (action === 'delete-role') {
+        const roleTitle = state.planData?.[sectionType]?.[key]?.title || '이 역할';
+        openConfirmModal({
+          title: '역할 삭제',
+          message: `'${roleTitle}' 역할과 포함된 체크리스트 항목을 모두 삭제하시겠습니까?`,
+          confirmText: '삭제',
+          isDanger: true,
+          onConfirm: async () => {
+            closeConfirmModal();
+            const updated = deepClone(state.planData);
+            if (updated[sectionType]) {
+              delete updated[sectionType][key];
+            }
+            await savePlanData(updated, '역할이 삭제되고 저장되었습니다');
+          }
+        });
+        return;
+      }
+
       // 항목 삭제 (커스텀 모달 확인)
       if (action === 'delete-item') {
         openConfirmModal({
@@ -1402,6 +1513,78 @@
           state.confirmCallback();
         } else {
           closeConfirmModal();
+        }
+      });
+
+      // 수동 전체 저장 버튼 (열려 있는 입력창 내용도 함께 반영하여 저장)
+      document.getElementById('btn-manual-save').addEventListener('click', async () => {
+        if (!state.planData) return;
+        const updated = deepClone(state.planData);
+        if (state.editingMotto) {
+          const mVal = document.getElementById('motto-textarea')?.value.trim();
+          if (mVal !== undefined) updated.motto = mVal;
+          state.editingMotto = false;
+        }
+        if (state.editingTitle) {
+          const tVal = document.getElementById('title-edit-input')?.value.trim();
+          if (tVal && updated[state.editingTitle.sectionType]?.[state.editingTitle.key]) {
+            updated[state.editingTitle.sectionType][state.editingTitle.key].title = tVal;
+          }
+          state.editingTitle = null;
+        }
+        if (state.editingItem) {
+          const iVal = document.getElementById('item-edit-input')?.value.trim();
+          const sec = updated[state.editingItem.sectionType]?.[state.editingItem.key];
+          if (iVal && sec) {
+            sec.items = (sec.items || []).map((it) => it.id === state.editingItem.id ? { ...it, text: iVal } : it);
+          }
+          state.editingItem = null;
+        }
+        if (state.addingSection) {
+          const aVal = document.getElementById('item-add-input')?.value.trim();
+          const sec = updated[state.addingSection.sectionType]?.[state.addingSection.key];
+          if (aVal && sec) {
+            sec.items = sec.items || [];
+            sec.items.push({ id: generateId(), text: aVal, checked: false });
+          }
+          state.addingSection = null;
+        }
+        await savePlanData(updated, `✅ ${state.year}년 계획 및 역할 체크리스트가 저장되었습니다!`);
+      });
+
+      // 나의 역할 추가 폼 제어
+      const addRoleForm = document.getElementById('add-role-form');
+      const newRoleInput = document.getElementById('new-role-title-input');
+      const submitNewRole = async () => {
+        const title = newRoleInput.value.trim();
+        if (!title) {
+          showToast('역할 이름을 입력하세요.', 'error');
+          newRoleInput.focus();
+          return;
+        }
+        const updated = deepClone(state.planData);
+        updated.roles = updated.roles || {};
+        updated.roles[`role_${generateId()}`] = { title, items: [] };
+        newRoleInput.value = '';
+        addRoleForm.classList.add('hidden');
+        await savePlanData(updated, `'${title}' 역할이 추가되고 저장되었습니다!`);
+      };
+
+      document.getElementById('btn-toggle-add-role').addEventListener('click', () => {
+        addRoleForm.classList.toggle('hidden');
+        if (!addRoleForm.classList.contains('hidden')) {
+          newRoleInput.focus();
+        }
+      });
+      document.getElementById('btn-cancel-add-role').addEventListener('click', () => {
+        newRoleInput.value = '';
+        addRoleForm.classList.add('hidden');
+      });
+      document.getElementById('btn-confirm-add-role').addEventListener('click', submitNewRole);
+      newRoleInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          submitNewRole();
         }
       });
 
